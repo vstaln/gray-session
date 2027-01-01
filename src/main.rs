@@ -1,20 +1,11 @@
-//! gray-session — one sidecar for session utilities.
+//! gray-session — bookmarks and sharing for sessions.
 //!
-//! Merges gray-bookmark, gray-session-name, gray-share, gray-handoff and
-//! gray-summarize. Each source lives verbatim in `mods/` with its own state
-//! files, tools and slash commands — only the wire plumbing is shared.
+//! `bookmark` and `share` live in `mods/` with their own files, tool and
+//! commands. Naming, summarizing and continuing a chat are Gray's own now, so
+//! the parts that did those are gone.
 //!
-//! Hook fan-out:
-//! - `prompt/context` → session_name (session name surfaced once).
-//! - `context/build`  → handoff, then summarize (chained: each observes and
-//!   caches the conversation under its own `~/.gray/<orig>/` dir).
-//! - `tool/call`      → `bookmark` / `share` by `params.name`.
-//! - `command/run`    → routed by `params.name`; `/session` is an overview.
-//!
-//! Host round-trips: bookmark + session_name use `host/ask`, handoff +
-//! summarize use `host/run`. One stdin reader thread routes host answers
-//! (string id, no method) to a shared pending map; one id counter keeps the
-//! `q<n>` ids unique across modules.
+//! bookmark asks the host questions (`host/ask`), so a reader thread hands the
+//! host's answers (string id, no method) to whoever is waiting.
 
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
@@ -29,23 +20,13 @@ mod parts;
 #[path = "mods/bookmark.rs"]
 mod bookmark;
 #[allow(dead_code)]
-#[path = "mods/handoff.rs"]
-mod handoff;
-#[allow(dead_code)]
-#[path = "mods/session_name.rs"]
-mod session_name;
-#[allow(dead_code)]
 #[path = "mods/share.rs"]
 mod share;
-#[allow(dead_code)]
-#[path = "mods/summarize.rs"]
-mod summarize;
 
 #[cfg(test)]
 static HOME_LOCK: Mutex<()> = Mutex::new(());
 
-/// Internal cap on `host/ask` waits — under the host's 330s outer TTL
-/// (same as gray-bookmark / gray-session-name).
+/// Internal cap on `host/ask` waits, under the host's 330s outer TTL.
 const ASK_TTL: Duration = Duration::from_secs(300);
 
 type Pending = Arc<Mutex<HashMap<String, mpsc::Sender<Value>>>>;
@@ -57,101 +38,29 @@ const PARTS: &[parts::Part] = &[
         description: "named session markers plus the bookmark tool",
     },
     parts::Part {
-        name: "session-name",
-        default: true,
-        description: "friendly session names surfaced in the prompt",
-    },
-    parts::Part {
         name: "share",
         default: true,
         description: "export a transcript to a self-contained HTML page",
-    },
-    parts::Part {
-        name: "handoff",
-        default: true,
-        description: "write a prompt for continuing in a fresh session",
-    },
-    parts::Part {
-        name: "summarize",
-        default: true,
-        description: "summarize the conversation so far",
     },
 ];
 
 fn manifest(parts: &parts::Parts) -> Value {
     let mut tools: Vec<Value> = Vec::new();
-    let mut sources = Vec::new();
-    if parts.on("bookmark") {
-        sources.push(bookmark::manifest_bookmark());
-    }
-    if parts.on("session-name") {
-        sources.push(session_name::manifest_session_name());
-    }
-    if parts.on("share") {
-        sources.push(share::manifest_share());
-    }
-    if parts.on("handoff") {
-        sources.push(handoff::manifest_handoff());
-    }
-    if parts.on("summarize") {
-        sources.push(summarize::manifest_summarize());
-    }
-    for m in sources {
-        if let Some(ts) = m.get("tools").and_then(Value::as_array) {
-            for t in ts {
-                let name = t.get("name").and_then(Value::as_str).unwrap_or("");
-                if !tools
-                    .iter()
-                    .any(|x| x.get("name").and_then(Value::as_str) == Some(name))
-                {
-                    tools.push(t.clone());
-                }
-            }
-        }
-    }
-    let mut commands: Vec<&str> = vec!["/session"];
+    let mut commands: Vec<&str> = Vec::new();
     let mut descriptions = serde_json::Map::new();
-    descriptions.insert("/session".into(), json!("list the session modules"));
+    let mut capabilities: Vec<&str> = Vec::new();
+    let mut offer = |m: Value| tools.extend(m["tools"].as_array().into_iter().flatten().cloned());
     if parts.on("bookmark") {
+        offer(bookmark::manifest_bookmark());
         commands.extend(["/bookmark", "/bookmarks"]);
         descriptions.insert("/bookmark".into(), json!("mark this point in the session"));
         descriptions.insert("/bookmarks".into(), json!("list session bookmarks"));
-    }
-    if parts.on("session-name") {
-        commands.push("/name");
-        descriptions.insert("/name".into(), json!("name or rename this session"));
-    }
-    if parts.on("share") {
-        commands.push("/share");
-        descriptions.insert("/share".into(), json!("export a session to an HTML file"));
-    }
-    if parts.on("handoff") {
-        commands.push("/handoff");
-        descriptions.insert(
-            "/handoff".into(),
-            json!("write a prompt to continue in a new session"),
-        );
-    }
-    if parts.on("summarize") {
-        commands.push("/summarize");
-        descriptions.insert(
-            "/summarize".into(),
-            json!("summarize the conversation so far"),
-        );
-    }
-    let mut hooks: Vec<&str> = Vec::new();
-    if parts.on("session-name") {
-        hooks.push("prompt/context");
-    }
-    if parts.on("handoff") || parts.on("summarize") {
-        hooks.push("context/build");
-    }
-    let mut capabilities: Vec<&str> = Vec::new();
-    if parts.on("bookmark") || parts.on("session-name") {
         capabilities.push("host.ask");
     }
-    if parts.on("handoff") || parts.on("summarize") {
-        capabilities.push("host.turn");
+    if parts.on("share") {
+        offer(share::manifest_share());
+        commands.push("/share");
+        descriptions.insert("/share".into(), json!("export a session to an HTML file"));
     }
     json!({
         "name": "session",
@@ -160,7 +69,7 @@ fn manifest(parts: &parts::Parts) -> Value {
         "tools": tools,
         "commands": commands,
         "command_descriptions": descriptions,
-        "hooks": hooks,
+        "hooks": [],
         "capabilities": capabilities,
         "parts": parts.manifest(PARTS),
     })
@@ -194,79 +103,11 @@ impl Host {
         self.pending.lock().expect("pending").remove(&id);
         reply.map(|v| v.get("result").cloned().unwrap_or(Value::Null))
     }
-
-    fn handoff_link(&self) -> handoff::HostLink {
-        handoff::HostLink {
-            out: self.out.clone(),
-            pending: self.pending.clone(),
-            counter: self.counter.clone(),
-        }
-    }
-
-    fn summarize_link(&self) -> summarize::HostLink {
-        summarize::HostLink {
-            out: self.out.clone(),
-            pending: self.pending.clone(),
-            counter: self.counter.clone(),
-        }
-    }
 }
 
 fn call_bookmark(req: &Value, host: &Host) -> (Option<Value>, bool) {
     let mut ask = |params: &Value| host.ask(params.clone());
     bookmark::handle_bookmark(req, &mut ask)
-}
-
-fn call_session_name(req: &Value, host: &Host) -> (Option<Value>, bool) {
-    let mut ask =
-        |questions: &[Value]| host.ask(json!({ "questions": questions, "blocking": true }));
-    session_name::handle_session_name(req, &mut ask)
-}
-
-/// `context/build` chain: handoff then summarize. Both only observe today,
-/// but if one returns `messages` the next sees them as `params.messages`.
-fn context_build(req: &Value, host: &Host, parts: &parts::Parts) -> Value {
-    let mut req = req.clone();
-    let mut replaced: Option<Value> = None;
-    let link_h = host.handoff_link();
-    let link_s = host.summarize_link();
-    type Step<'a> = &'a dyn Fn(&Value) -> (Option<Value>, bool);
-    let hand_off = |r: &Value| handoff::handle_handoff(r, Some(&link_h));
-    let sum_up = |r: &Value| summarize::handle_summarize(r, Some(&link_s));
-    let mut steps: Vec<Step> = Vec::new();
-    if parts.on("handoff") {
-        steps.push(&hand_off);
-    }
-    if parts.on("summarize") {
-        steps.push(&sum_up);
-    }
-    for step in steps {
-        if let (Some(reply), _) = step(&req)
-            && let Some(msgs) = reply.pointer("/result/messages")
-        {
-            if let Some(p) = req.get_mut("params").and_then(Value::as_object_mut) {
-                p.insert("messages".into(), msgs.clone());
-            }
-            replaced = Some(msgs.clone());
-        }
-    }
-    match replaced {
-        Some(m) => json!({ "messages": m }),
-        None => json!({}),
-    }
-}
-
-/// `/session` — merged-plugin overview.
-fn session_command() -> String {
-    format!(
-        "gray-session {} — one sidecar, five session utilities:\n\
-         \x20 /bookmark, /bookmarks  named markers to `gray resume` around (+ bookmark tool)\n\
-         \x20 /name       friendly session names (/name set asks interactively)\n\
-         \x20 /share      export the transcript as self-contained HTML (+ share tool)\n\
-         \x20 /handoff    generate a focused prompt for a fresh session\n\
-         \x20 /summarize  summarize the current conversation",
-        env!("CARGO_PKG_VERSION")
-    )
 }
 
 fn handle(req: &Value, host: &Host, parts: &parts::Parts) -> (Option<Value>, bool) {
@@ -278,14 +119,6 @@ fn handle(req: &Value, host: &Host, parts: &parts::Parts) -> (Option<Value>, boo
     };
     let result = match method {
         "plugin/manifest" => manifest(parts),
-        "prompt/context" => {
-            if !parts.on("session-name") {
-                return (Some(json!({ "id": id, "result": {} })), false);
-            }
-            let (reply, _) = call_session_name(req, host);
-            return (reply, false);
-        }
-        "context/build" => context_build(req, host, parts),
         "tool/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             match name {
@@ -303,23 +136,10 @@ fn handle(req: &Value, host: &Host, parts: &parts::Parts) -> (Option<Value>, boo
         "command/run" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let (reply, _) = match name {
-                "/session" => {
-                    return (
-                        Some(json!({ "id": id, "result": { "text": session_command() } })),
-                        false,
-                    );
-                }
                 "/bookmark" | "/bookmarks" if parts.on("bookmark") => call_bookmark(req, host),
-                "/name" if parts.on("session-name") => call_session_name(req, host),
                 "/share" if parts.on("share") => share::handle_share(req),
-                "/handoff" if parts.on("handoff") => {
-                    handoff::handle_handoff(req, Some(&host.handoff_link()))
-                }
-                "/summarize" if parts.on("summarize") => {
-                    summarize::handle_summarize(req, Some(&host.summarize_link()))
-                }
                 _ => {
-                    let text = format!("unknown command {name} — try /session");
+                    let text = format!("unknown command {name}");
                     return (Some(json!({ "id": id, "result": { "text": text } })), false);
                 }
             };
@@ -383,4 +203,38 @@ fn main() -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(on: &[&'static str], method: &str, params: Value) -> Value {
+        let host = Host {
+            out: Arc::new(Mutex::new(std::io::stdout())),
+            pending: Arc::new(Mutex::new(HashMap::new())),
+            counter: Arc::new(Mutex::new(0)),
+        };
+        handle(
+            &json!({ "id": 1, "method": method, "params": params }),
+            &host,
+            &parts::Parts::with(on),
+        )
+        .0
+        .unwrap()["result"]
+            .clone()
+    }
+
+    #[test]
+    fn bookmarks_and_sharing_are_what_is_left() {
+        let m = call(&["bookmark", "share"], "plugin/manifest", Value::Null);
+        assert_eq!(m["commands"], json!(["/bookmark", "/bookmarks", "/share"]));
+        assert_eq!(m["tools"][0]["name"], "bookmark");
+        assert_eq!(m["tools"][1]["name"], "share");
+        assert_eq!(m["hooks"], json!([]), "it no longer reads the conversation");
+        assert_eq!(m["capabilities"], json!(["host.ask"]));
+        let m = call(&["share"], "plugin/manifest", Value::Null);
+        assert_eq!(m["commands"], json!(["/share"]));
+        assert_eq!(m["capabilities"], json!([]));
+    }
 }

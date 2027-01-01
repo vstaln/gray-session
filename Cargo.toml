@@ -1,8 +1,8 @@
 [package]
 name = "gray-session"
-version = "0.1.3"
+version = "0.2.0"
 edition = "2024"
-description = "Merged session-utilities plugin for the gray agent harness: bookmark, session-name, share, handoff, summarize in one sidecar."
+description = "Session plugin for Gray: bookmarks you can resume around, and sharing a session as one HTML page."
 license = "MIT"
 
 [[bin]]

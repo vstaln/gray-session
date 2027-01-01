@@ -20,43 +20,21 @@
 gray plugin install session
 ```
 
-`gray-session` merges five session-utility plugins into a single sidecar
-process. Each module keeps its own state files, tools and slash commands, so
-existing setups keep working after you uninstall the standalone versions.
+| Part | What it does | Tool and commands | Files |
+|---|---|---|---|
+| `bookmark` | Marks a point in a chat and gives you the command to go back to it | `bookmark`, `/bookmark`, `/bookmarks` | `~/.gray/bookmarks.jsonl` |
+| `share` | Saves a chat as one HTML page | `share`, `/share` | reads `~/.gray/sessions/`, writes `~/.gray/share/` |
 
-## Replaces
+## Moving from the older parts
 
-- `gray-bookmark`
-- `gray-session-name`
-- `gray-share`
-- `gray-handoff`
-- `gray-summarize`
+Version 0.2 dropped three parts, because Gray does their work itself now. Their
+files in `~/.gray/` are left alone.
 
-Every module reads and writes the same paths as the plugin it replaces
-(under `$GRAY_HOME`, default `~/.gray/`):
-
-| Module | State |
+| Part | Use this instead |
 |---|---|
-| bookmark | `~/.gray/bookmarks.jsonl` |
-| session_name | `~/.gray/session-name/names.json` |
-| share | reads `~/.gray/sessions/`, writes `~/.gray/share/<sid>-<ts>.html` |
-| handoff | `~/.gray/handoff/<sid>.txt` (conversation cache) |
-| summarize | `~/.gray/summarize/<sid>.txt` (conversation cache) |
-
-## Modules
-
-| Module | Former plugin | Tools | Commands | Hooks | Host calls |
-|---|---|---|---|---|---|
-| bookmark | `gray-bookmark` | `bookmark` | `/bookmark` `/bookmarks` | — | `host/ask` (jump picker) |
-| session_name | `gray-session-name` | — | `/name` | `prompt/context` | `host/ask` (`/name set`) |
-| share | `gray-share` | `share` | `/share` | — | — |
-| handoff | `gray-handoff` | — | `/handoff` | `context/build` | `host/run` |
-| summarize | `gray-summarize` | — | `/summarize` | `context/build` | `host/run` |
-
-`context/build` is chained through handoff and then summarize. Both only
-observe and cache the conversation, so the hook returns `{}`. `/session`
-prints an overview of all five modules. The manifest declares the union of
-capabilities: `host.ask` and `host.turn`.
+| `session-name` (`/name`) | Gray names chats itself. |
+| `summarize` (`/summarize`) | Ask in the chat. Gray also summarizes long chats as they fill up. |
+| `handoff` (`/handoff`) | `/continue` from the essentials plugin. |
 
 ## Build from source
 
