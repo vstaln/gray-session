@@ -43,6 +43,13 @@ impl Parts {
         }
     }
 
+    #[cfg(test)]
+    pub fn with(names: &[&'static str]) -> Self {
+        Self {
+            on: names.iter().map(|n| (*n, true)).collect(),
+        }
+    }
+
     pub fn on(&self, name: &str) -> bool {
         self.on.get(name).copied().unwrap_or(false)
     }
