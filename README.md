@@ -1,7 +1,7 @@
 <div align="center">
   <img alt="gray-session" src="assets/icon.svg" width="120" height="120" />
   <h1>gray-session</h1>
-  <p><strong>Session utilities in one sidecar: bookmarks, friendly names, HTML export, handoff prompts, summarize.</strong></p>
+  <p><strong>Bookmarks in a chat, and a chat saved as one HTML page.</strong></p>
   <p>
     <a href="https://gray.alignment.id">Website</a> ·
     <a href="https://github.com/vstaln/gray-session">Source</a> ·
